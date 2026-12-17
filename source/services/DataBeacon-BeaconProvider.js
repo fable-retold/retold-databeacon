@@ -54,6 +54,8 @@ class DataBeaconBeaconProvider extends libFableServiceProviderBase
 	 *   - Name {string} Beacon name / mesh handle (default: 'retold-databeacon')
 	 *   - UserName {string} HTTP-auth identity for /1.0/Authenticate (default: '' → falls back to Name in the SDK)
 	 *   - Password {string} Auth password (default: '')
+	 *   - JoinSecret {string} Credential presented on registration to a non-promiscuous Ultravisor (sent only when set)
+	 *   - FailStartOnRejection {boolean} Report a registration the Ultravisor refuses as an error instead of waiting forever (default: false)
 	 *   - MaxConcurrent {number} Max concurrent work items (default: 3)
 	 *   - Tags {object} Beacon tags (default: {})
 	 * @param {Function} fCallback Called with (pError)
@@ -96,7 +98,9 @@ class DataBeaconBeaconProvider extends libFableServiceProviderBase
 				MaxConcurrent: pBeaconConfig.MaxConcurrent || 3,
 				StagingPath: pBeaconConfig.StagingPath || process.cwd(),
 				Tags: pBeaconConfig.Tags || {},
-				BindAddresses: pBeaconConfig.BindAddresses || []
+				BindAddresses: pBeaconConfig.BindAddresses || [],
+				JoinSecret: (typeof pBeaconConfig.JoinSecret === 'string') ? pBeaconConfig.JoinSecret : '',
+				FailStartOnRejection: (pBeaconConfig.FailStartOnRejection === true)
 			});
 
 		// Register capabilities on the beacon-service. Extracted so

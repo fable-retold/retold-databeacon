@@ -258,8 +258,10 @@ class DataBeaconSchemaIntrospector extends libFableServiceProviderBase
 					LEFT JOIN (
 						SELECT ku.column_name
 						FROM information_schema.table_constraints tc
-						JOIN information_schema.key_column_usage ku ON tc.constraint_name = ku.constraint_name
-						WHERE tc.table_name = $1 AND tc.constraint_type = 'PRIMARY KEY'
+						JOIN information_schema.key_column_usage ku
+							ON tc.constraint_schema = ku.constraint_schema AND tc.constraint_name = ku.constraint_name
+							AND tc.table_schema = ku.table_schema AND tc.table_name = ku.table_name
+						WHERE tc.table_schema = 'public' AND tc.table_name = $1 AND tc.constraint_type = 'PRIMARY KEY'
 					) pk ON pk.column_name = c.column_name
 					WHERE c.table_schema = 'public' AND c.table_name = $1
 					ORDER BY c.ordinal_position`;
@@ -340,10 +342,12 @@ class DataBeaconSchemaIntrospector extends libFableServiceProviderBase
 						        COLUMNPROPERTY(OBJECT_ID(c.TABLE_SCHEMA + '.' + c.TABLE_NAME), c.COLUMN_NAME, 'IsIdentity') AS IS_IDENTITY
 						 FROM INFORMATION_SCHEMA.COLUMNS c
 						 LEFT JOIN (
-						     SELECT ku.COLUMN_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc
-						     JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE ku ON tc.CONSTRAINT_NAME = ku.CONSTRAINT_NAME
+						     SELECT ku.TABLE_SCHEMA, ku.COLUMN_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc
+						     JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE ku
+						         ON tc.CONSTRAINT_SCHEMA = ku.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME = ku.CONSTRAINT_NAME
+						         AND tc.TABLE_SCHEMA = ku.TABLE_SCHEMA AND tc.TABLE_NAME = ku.TABLE_NAME
 						     WHERE tc.TABLE_NAME = @tableName AND tc.CONSTRAINT_TYPE = 'PRIMARY KEY'
-						 ) pk ON pk.COLUMN_NAME = c.COLUMN_NAME
+						 ) pk ON pk.COLUMN_NAME = c.COLUMN_NAME AND pk.TABLE_SCHEMA = c.TABLE_SCHEMA
 						 WHERE c.TABLE_NAME = @tableName
 						 ORDER BY c.ORDINAL_POSITION`,
 						(pError, pResult) =>

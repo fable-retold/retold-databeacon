@@ -109,6 +109,7 @@ let _CLIUltravisorURL = '';
 let _CLIBeaconName    = '';
 let _CLIBeaconUser    = '';
 let _CLIBeaconPassword = '';
+let _CLIBeaconJoinSecret = '';
 let _CLIMaxConcurrent = null;
 
 // Env-var defaults (CLI flags, parsed below, will override these).
@@ -218,6 +219,10 @@ for (let i = 0; i < tmpArgs.length; i++)
 	{
 		if (tmpArgs[i + 1]) { _CLIBeaconPassword = tmpArgs[i + 1]; i++; }
 	}
+	else if (tmpArg === '--join-secret')
+	{
+		if (tmpArgs[i + 1]) { _CLIBeaconJoinSecret = tmpArgs[i + 1]; i++; }
+	}
 	else if (tmpArg === '--max-concurrent')
 	{
 		if (tmpArgs[i + 1]) { _CLIMaxConcurrent = parseInt(tmpArgs[i + 1], 10); i++; }
@@ -294,6 +299,8 @@ Options:
                           handles like "private_data_lake_beacon" but the auth-
                           beacon's users are operator emails / service-account IDs).
   --password, -w <pw>     Beacon auth password for the Ultravisor connection
+  --join-secret <secret>  Credential presented when registering with a
+                          non-promiscuous Ultravisor (sent only when set)
   --max-concurrent <n>    Max concurrent beacon work items (default: 3)
   --help, -h              Show this help
 
@@ -320,6 +327,8 @@ Environment variables (CLI flags take precedence):
                                on shared UVs where the auth-beacon user account
                                differs from the beacon's mesh handle.
   DATABEACON_BEACON_PASSWORD   Auth password for the beacon connection
+  DATABEACON_BEACON_JOIN_SECRET  Join credential for a non-promiscuous
+                               Ultravisor (sent on registration only when set)
   DATABEACON_MAX_CONCURRENT    Max concurrent work items (default: 3)
   DATABEACON_BEACON_TAGS       JSON object of tags to register with (e.g.
                                '{"Region":"us-west"}'); the coordinator lists
@@ -520,6 +529,7 @@ function commandServe()
 				let tmpBeaconName = _CLIBeaconName    || _envOrFile('DATABEACON_BEACON_NAME')     || 'retold-databeacon';
 				let tmpBeaconUser = _CLIBeaconUser    || _envOrFile('DATABEACON_BEACON_USER')     || '';
 				let tmpBeaconPw   = _CLIBeaconPassword || _envOrFile('DATABEACON_BEACON_PASSWORD') || '';
+				let tmpJoinSecret = _CLIBeaconJoinSecret || _envOrFile('DATABEACON_BEACON_JOIN_SECRET') || '';
 				let tmpMaxConc    = _CLIMaxConcurrent || parseInt(_envOrFile('DATABEACON_MAX_CONCURRENT') || '3', 10);
 				let tmpBeaconConfig =
 				{
@@ -527,23 +537,35 @@ function commandServe()
 					Name:          tmpBeaconName,
 					UserName:      tmpBeaconUser,
 					Password:      tmpBeaconPw,
+					JoinSecret:    tmpJoinSecret,
+					FailStartOnRejection: true,
 					MaxConcurrent: tmpMaxConc,
 					Tags:          _parseBeaconTags(_envOrFile('DATABEACON_BEACON_TAGS'))
 				};
 				let tmpAsLabel = tmpBeaconUser && tmpBeaconUser !== tmpBeaconName
 					? `"${tmpBeaconName}" (HTTP user: "${tmpBeaconUser}")`
 					: `"${tmpBeaconName}"`;
-				_Fable.log.info(`Auto-connecting to Ultravisor at ${tmpUVUrl} as ${tmpAsLabel}...`);
-				_Fable.DataBeaconBeaconProvider.connectBeacon(tmpBeaconConfig,
-					(pConnectError) =>
-					{
-						if (pConnectError)
+				// A refused or unfinished registration (hub restarting, join check
+				// failed) is retried with backoff; without this the beacon stays
+				// unregistered until the process restarts.
+				let tmpRetryDelayMs = 10000;
+				let fAutoConnect = () =>
+				{
+					_Fable.log.info(`Auto-connecting to Ultravisor at ${tmpUVUrl} as ${tmpAsLabel}...`);
+					_Fable.DataBeaconBeaconProvider.connectBeacon(tmpBeaconConfig,
+						(pConnectError) =>
 						{
-							_Fable.log.error(`Ultravisor auto-connect failed: ${pConnectError.message || pConnectError}`);
-							return;
-						}
-						_Fable.log.info(`Ultravisor auto-connect succeeded — registered as ${tmpAsLabel}.`);
-					});
+							if (pConnectError)
+							{
+								_Fable.log.error(`Ultravisor auto-connect failed: ${pConnectError.message || pConnectError}; retrying in ${tmpRetryDelayMs / 1000}s.`);
+								setTimeout(fAutoConnect, tmpRetryDelayMs).unref();
+								tmpRetryDelayMs = Math.min(tmpRetryDelayMs * 2, 300000);
+								return;
+							}
+							_Fable.log.info(`Ultravisor auto-connect succeeded — registered as ${tmpAsLabel}.`);
+						});
+				};
+				fAutoConnect();
 			}
 		});
 }
